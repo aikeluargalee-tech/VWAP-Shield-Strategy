@@ -1,0 +1,20 @@
+# Local state and private ledgers (never commit)
+state/
+output/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+position_ledger.json
+private/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+Thumbs.db
