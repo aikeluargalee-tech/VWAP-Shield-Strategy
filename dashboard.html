@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VWAP Shield Strategy v1.0</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f1;color:#142e35;font:15px/1.52 Arial,sans-serif;font-variant-numeric:tabular-nums}
+header{background:#102e36;color:#fff}
+main,header>div,footer{max-width:1180px;margin:auto;padding:0 32px}
+header>div,.line,.buttonrow,.key,.badges{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header>div{min-height:74px;padding-top:14px;padding-bottom:14px}
+h1{font:normal 24px Georgia,serif;margin:0;display:flex;align-items:center;gap:10px}
+h1 span{color:#b8dcd5;font:13px monospace}
+h2{margin:0;font:normal 21px Georgia,serif}
+p{margin:7px 0}
+button{cursor:pointer;border-radius:6px;font-weight:bold;color:white;background:transparent;border:1px solid #8cabae;padding:9px 14px;font-size:13px}
+button.primary,button:hover{background:#ccf1dd;color:#143737;border-color:#ccf1dd}
+button:focus-visible,input:focus-visible{outline:3px solid #df9553}
+main{padding-top:24px}
+small,.sub{display:block;color:#49616a;font:12.5px/1.55 Arial,sans-serif}
+strong{font-weight:600}
+.muted{color:#5e747a;font-size:13px}
+.eyebrow{font:600 11.5px/1.5 Arial,sans-serif;color:#166358;text-transform:uppercase;letter-spacing:1.4px}
+.price{font:normal 42px/1.18 Georgia,serif;letter-spacing:-1px}
+.price span{font:500 15px Arial;letter-spacing:0;color:#536c71}
+.time{text-align:right}
+.badges{justify-content:flex-start;gap:8px;margin:14px 0 12px}
+.chip{display:inline-block;padding:4px 10px;border-radius:999px;font:600 11.5px/1.3 monospace;letter-spacing:.3px;border:1px solid #c9d8d5;background:#fff;color:#1d4249}
+.chip.ok{background:#e0f1ea;border-color:#98cbb7;color:#125440}
+.chip.mode-replay{background:#fff4df;border-color:#e5bd78;color:#73420a}
+.chip.mode-live{background:#e1eef8;border-color:#9bc0dc;color:#10466c}
+.sig{padding:4px 11px;border-radius:999px;font:700 11.5px/1.3 monospace;letter-spacing:.4px}
+.sig.buy{background:#126c4b;color:#fff}
+.sig.exit{background:#a33622;color:#fff}
+.sig.wait{background:#e6ecef;color:#27444b}
+.notice{background:#fff6e5;border-left:4px solid #bc681e;padding:11px 15px;margin:12px 0 18px;color:#6c3b0e;font-size:13.5px;border-radius:0 6px 6px 0}
+.grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(320px,1fr);gap:15px;margin-bottom:15px}
+section,details{border:1px solid #d5dfde;background:white;padding:20px;border-radius:10px;min-width:0}
+.key{justify-content:start;gap:14px;font-size:12px;margin:10px 0 4px}
+.key label{display:flex;gap:5px;align-items:center}
+.key input{margin:0;cursor:pointer}
+#graph{display:block;width:100%;height:230px;touch-action:pan-y}
+#graph:focus-visible{outline:2px solid #11625f}
+#read{min-height:28px;font:12px/1.5 monospace;color:#21454c;white-space:pre-wrap}
+table{width:100%;border-collapse:collapse;margin:12px 0 6px}
+td,th{text-align:right;padding:10px 0 10px 6px;border-bottom:1px solid #dde4e1;vertical-align:top}
+td:first-child,th:first-child{text-align:left;padding-left:0}
+th{font-size:11px;letter-spacing:.5px;color:#4f6766;text-transform:uppercase}
+td{font-size:14px}
+td small{font-size:11.5px}
+.pill{display:inline-block;padding:3px 9px;border-radius:999px;font:700 11px/1.3 monospace}
+.pill.pass{background:#d7f1e5;color:#11583f}
+.pill.fail{background:#f7e2de;color:#8e2a19}
+.pill.warn{background:#fde7cf;color:#8b4209}
+.pill.neutral{background:#e7edf0;color:#415c63}
+.stats{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;margin:14px 0 0}
+.stats>div{flex:1 1 90px}
+.stats b{font-size:17px;font-weight:600}
+.quality{background:#e0eee8;border-radius:6px;padding:12px 16px;color:#1e584e;font-size:13.5px;margin:0 0 15px}
+details{margin:0 0 15px;padding:16px 20px}
+summary{cursor:pointer;font-weight:600}
+details p{margin-top:10px;max-width:940px;font-size:13.5px}
+code{overflow-wrap:anywhere;font-size:12.5px}
+footer{color:#557076;font-size:12px;padding-bottom:26px}
+.mark{display:flex;gap:3px;align-items:flex-end;height:21px}
+.mark i{background:#79d8bd;width:4px;height:8px}
+.mark i:nth-child(2){height:15px}
+.mark i:nth-child(3){height:12px}
+.mark i:nth-child(4){height:21px}
+@media(max-width:900px){
+  .grid{grid-template-columns:1fr}
+  main,header>div,footer{padding-left:16px;padding-right:16px}
+  .time{text-align:left}
+  .line{align-items:flex-start}
+  .price{font-size:34px}
+  section{padding:16px}
+}
+@media print{
+  body{background:#fff}
+  .buttonrow{display:none}
+  section{break-inside:avoid}
+  header h1{color:#132f34}
+}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>VWAP Shield Strategy <span>$version</span></h1>
+    <div class="buttonrow">
+      <button id="save">Download packet</button>
+      <button class="primary" id="copy">Copy report</button>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="line">
+    <div>
+      <div class="eyebrow">BTC/USDT &nbsp;/&nbsp; Binance Spot &nbsp;/&nbsp; 4H Closed Bar</div>
+      <div class="price">$close <span>USDT</span></div>
+    </div>
+    <div class="time">
+      <div class="eyebrow">$mode</div>
+      <strong>$myt MYT/SGT</strong>
+      <small>$asof UTC (candle close)</small>
+    </div>
+  </div>
+
+  <div class="badges">
+    <span class="chip $mode_cls">$mode</span>
+    <span class="chip ok">DATA: $state</span>
+    <span class="chip ok">RULES: $rules_status</span>
+    <span class="chip">POSITION: $position</span>
+    <span class="$sig_cls">$sig_text</span>
+  </div>
+
+  <div class="notice">
+    <strong>Stateless read-only view (position = UNKNOWN).</strong>
+    Market signals are evaluated on closed 4H candles only. A scheduled GitHub workflow cannot provide continuous intrabar stop monitoring. Any hypothetical entry stop shown below is <strong>not</strong> an active stop.
+  </div>
+
+  <div class="grid">
+    <section>
+      <h2>Price, VWAP90 &amp; Volatility Bands</h2>
+      <span class="sub">$count completed 4H bars in USDT &nbsp;·&nbsp; Hover or use arrow keys to inspect</span>
+      <div class="key">
+        <label><span style="width:14px;border-top:3px solid #213e57"></span>Close</label>
+        <label><input style="accent-color:#008475" type="checkbox" id="avg" checked>VWAP90 (HLC3)</label>
+        <label><input style="accent-color:#a05920" type="checkbox" id="upper" checked>Upper (+0.50 ATR)</label>
+        <label><input style="accent-color:#7d2e22" type="checkbox" id="lower" checked>Lower (−0.50 ATR)</label>
+        <label><input style="accent-color:#6850a4" type="checkbox" id="ema">EMA120 (1D)</label>
+      </div>
+      <svg id="graph" tabindex="0" role="img" aria-label="BTCUSDT 4H close, HLC3 VWAP90, entry/exit bands, and optional daily EMA120."></svg>
+      <div id="read" aria-live="polite"></div>
+    </section>
+
+    <section>
+      <h2>Reference Levels</h2>
+      <small>Signed distance: 100 × (Close / Level − 1)</small>
+      <table>
+        <thead><tr><th>Level</th><th>USDT</th><th>Distance</th></tr></thead>
+        <tbody>$rows</tbody>
+      </table>
+      <div class="stats">
+        <div><small>4H ATR(14)</small><b>$atr</b></div>
+        <div><small>ATR / Close</small><b>$pct%</b></div>
+        <div><small>0.50× Buffer</small><b>$buffer</b></div>
+        <div><small>Slope(12)</small><b>$slope</b><small>$slope_dir</small></div>
+      </div>
+    </section>
+  </div>
+
+  <section style="margin-bottom:15px">
+    <h2>Verified Strategy Condition Checklist</h2>
+    <small>Source-matched to <code>tier1_5_vwap_shield.py</code> (entry requires all 3 PASS; exit triggers on either breach)</small>
+    <table>
+      <thead><tr><th>Condition</th><th>Status</th></tr></thead>
+      <tbody>$cond_rows</tbody>
+    </table>
+  </section>
+
+  <div class="quality">
+    <b>Data $state</b> &nbsp;·&nbsp; $n4 completed 4H bars &nbsp;/&nbsp; $nd completed 1D bars &nbsp;/&nbsp; $matches UTC days reconciled &nbsp;·&nbsp; Lag: ${lag}s &nbsp;·&nbsp; Collected $collected UTC
+  </div>
+
+  <details>
+    <summary>Calculation methods, daily EMA alignment &amp; secondary diagnostics</summary>
+    <p><strong>Authoritative rules:</strong> Rolling 90-bar (15-day) VWAP uses typical price <code>(H + L + C) / 3</code> weighted by base BTC volume. Entry requires <code>close &gt; macro_1d_ema</code>, <code>close &gt; vwap90 + 0.50 × atr14</code>, and 12-bar slope <code>vwap90[t] − vwap90[t−12] &gt; 0</code>. Exit requires <code>close &lt; macro_1d_ema</code> OR <code>close &lt; vwap90 − 0.50 × atr14</code>. Fixed entry-latched stop is <code>close − 3.0 × atr14</code> on qualifying entry signal bars, checked intrabar.</p>
+    <p><strong>Daily EMA120 alignment (audit):</strong> Matches <code>daily_ema.shift(1).reindex(out.index, method="ffill")</code> on bar open timestamps. This bar used daily candle ending <code>$ref_utc UTC</code> (<code>$ref_myt MYT/SGT</code>). Latest closed daily candle in packet: <code>$latest_d_utc UTC</code> (<code>$latest_d_close USDT</code>).</p>
+    <p><strong>Secondary diagnostics (zero influence on signals):</strong> Quote/BTC VWAP90: <code>$sec_qb USDT</code> &nbsp;|&nbsp; Close-weighted VWAP90: <code>$sec_cl USDT</code> &nbsp;|&nbsp; SMA-seeded EMA120: <code>$sec_ema USDT</code> &nbsp;|&nbsp; SMA-seeded Wilder ATR14: <code>$sec_atr USDT</code>.</p>
+    <p><strong>Packet SHA-256 (canonical payload):</strong> <code>$source_sha</code></p>
+  </details>
+</main>
+<footer>Read-only research snapshot. Zero exchange credentials. Zero automated trading. Personal balances and active stops are kept strictly local.</footer>
+<script>
+const points=$data,raw=$packet,report=$plain;
+const by=id=>document.getElementById(id),svg=by("graph"),fmt=(x,k=2)=>x.toLocaleString("en-US",{minimumFractionDigits:k,maximumFractionDigits:k});
+function saveFile(name,body,type){const a=document.createElement('a');let u=URL.createObjectURL(new Blob([body],{type}));a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),2000)}
+by('save').onclick=()=>saveFile('packet.json',raw,'application/json');
+by('copy').onclick=async()=>{try{await navigator.clipboard.writeText(report);by('copy').textContent='Copied'}catch(e){saveFile('report.md',report,'text/markdown');by('copy').textContent='Report saved'}setTimeout(()=>by('copy').textContent='Copy report',1800)};
+let selected=points.length-1;
+function draw(){
+  let width=Math.max(230,svg.getBoundingClientRect().width),n=points.length,left=54,right=width-10;
+  let all=[['close','#213e57','Close','']];
+  if(by('avg').checked)all.push(['vwap90_hlc3','#008475','VWAP','']);
+  if(by('upper').checked)all.push(['upper','#a05920','Upper','5 4']);
+  if(by('lower').checked)all.push(['lower','#7d2e22','Lower','3 3']);
+  if(by('ema').checked)all.push(['ema120','#6850a4','EMA120','7 3']);
+  const vals=points.flatMap(p=>all.map(a=>p[a[0]]));
+  const lo=Math.floor(Math.min(...vals)/1000)*1000;
+  const hi=Math.max(lo+1000,Math.ceil(Math.max(...vals)/1000)*1000);
+  const x=i=>n==1?right:left+(right-left)*i/(n-1);
+  const y=v=>14+176*(hi-v)/(hi-lo);
+  const date=i=>new Date(points[i].end*1000).toISOString();
+  svg.setAttribute('viewBox','0 0 '+width+' 230');
+  let h='';
+  for(let j=0;j<=4;j++){
+    let v=lo+(hi-lo)*j/4,t=y(v);
+    h+='<path stroke="#dee7e6" d="M'+left+' '+t+'H'+right+'"/><text x="1" y="'+(t+4)+'" fill="#526a73" font-size="11">'+fmt(v,0)+'</text>';
+  }
+  let ticks=width<420?2:4;
+  for(let j=0;j<=Math.min(ticks,n-1);j++){
+    let i=Math.round((n-1)*j/Math.min(ticks,Math.max(n-1,1)));
+    h+='<text x="'+x(i)+'" y="214" fill="#526a73" font-size="11" text-anchor="'+(i==n-1?'end':i==0?'start':'middle')+'">'+date(i).slice(5,10)+'</text>';
+  }
+  h+='<path stroke="#829698" stroke-dasharray="3 3" d="M'+x(selected)+' 8V192"/>';
+  for(const [k,col,lbl,dash] of all){
+    let coords=points.map((p,i)=>x(i)+','+y(p[k])).join(' ');
+    h+='<polyline points="'+coords+'" stroke="'+col+'" fill="none" stroke-width="2.1" stroke-linejoin="round"'+(dash?' stroke-dasharray="'+dash+'"':'')+'/><circle r="3.6" cx="'+x(selected)+'" cy="'+y(points[selected][k])+'" fill="'+col+'"/>';
+  }
+  svg.innerHTML=h;
+  const p=points[selected];
+  const dUtc=new Date(p.end*1000).toISOString().slice(5,16).replace('T',' ')+' UTC';
+  const dMyt=new Date((p.end+8*3600)*1000).toISOString().slice(5,16).replace('T',' ')+' MYT';
+  by('read').textContent=dUtc+' ('+dMyt+')   '+all.map(([k,c,l])=>l+' '+fmt(p[k])).join('   ');
+}
+svg.onpointermove=e=>{
+  const b=svg.getBoundingClientRect();
+  selected=Math.max(0,Math.min(points.length-1,Math.round((points.length-1)*(e.clientX-b.left-54)/(b.width-64))));
+  draw();
+};
+svg.onpointerleave=()=>{selected=points.length-1;draw()};
+svg.onkeydown=e=>{
+  if(['ArrowLeft','ArrowRight'].includes(e.key)){
+    e.preventDefault();
+    selected=Math.max(0,Math.min(points.length-1,selected+(e.key==='ArrowLeft'?-1:1)));
+    draw();
+  }
+};
+['avg','upper','lower','ema'].forEach(id=>by(id).onchange=draw);
+window.onresize=draw;
+draw();
+</script>
+</body>
+</html>

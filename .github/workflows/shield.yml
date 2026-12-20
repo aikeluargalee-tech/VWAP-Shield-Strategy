@@ -1,0 +1,34 @@
+name: VWAP Shield Strategy v1.0
+on:
+  workflow_dispatch:
+  # Enable only after reviewing the new private repository.
+  # schedule:
+  #   - cron: '7 0,4,8,12,16,20 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: vwap-shield
+  cancel-in-progress: false
+jobs:
+  packet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Validate packet, indicators, and rule parity
+        run: python -m unittest discover -s tests -v
+      - name: Read public Binance candles
+        run: python run.py
+      - name: Store timestamped snapshot for review
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shield-snapshot-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/snapshot/
+          if-no-files-found: warn
+          retention-days: 14
