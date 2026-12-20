@@ -1,16 +1,18 @@
 name: VWAP Shield Strategy v1.0
 on:
   workflow_dispatch:
-  # Enable only after reviewing the new private repository.
+  # Uncomment after reviewing the first live run to update every 4H close (UTC / MYT+8):
   # schedule:
   #   - cron: '7 0,4,8,12,16,20 * * *'
 permissions:
   contents: read
+  pages: write
+  id-token: write
 concurrency:
-  group: vwap-shield
+  group: vwap-shield-pages
   cancel-in-progress: false
 jobs:
-  packet:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -22,9 +24,9 @@ jobs:
           python-version: '3.12'
       - name: Validate packet, indicators, and rule parity
         run: python -m unittest discover -s tests -v
-      - name: Read public Binance candles
+      - name: Read public Binance Vision candles and build dashboard
         run: python run.py
-      - name: Store timestamped snapshot for review
+      - name: Store timestamped snapshot artifact
         if: always()
         uses: actions/upload-artifact@v7
         with:
@@ -32,3 +34,22 @@ jobs:
           path: output/snapshot/
           if-no-files-found: warn
           retention-days: 14
+      - name: Configure GitHub Pages
+        if: always()
+        uses: actions/configure-pages@v6
+      - name: Upload GitHub Pages artifact
+        if: always()
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: output/snapshot
+  deploy:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy dashboard to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
