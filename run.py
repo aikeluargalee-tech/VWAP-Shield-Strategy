@@ -33,6 +33,31 @@ def encode(value) -> str:
     return json.dumps(value, sort_keys=True, allow_nan=False, indent=2) + "\n"
 
 
+def resolve_pack_label(replay: Path | None, root: Path, assessed_close_utc: str) -> str:
+    if replay is not None:
+        return "REPLAY"
+    gh_num = os.environ.get("GITHUB_RUN_NUMBER", "").strip()
+    if gh_num.isdigit():
+        return f"PACK #{int(gh_num)}"
+    db_path = root / "state" / "vwap_shield.db"
+    count = 1
+    if db_path.exists():
+        import sqlite3
+        from contextlib import closing
+        try:
+            with closing(sqlite3.connect(db_path, timeout=5)) as db:
+                row = db.execute("SELECT COUNT(DISTINCT bar_end) FROM evaluations").fetchone()
+                exists = db.execute(
+                    "SELECT 1 FROM evaluations WHERE bar_end = ? LIMIT 1",
+                    (assessed_close_utc,),
+                ).fetchone()
+                if row and row[0] is not None:
+                    count = int(row[0]) + (0 if exists else 1)
+        except sqlite3.Error:
+            count = 1
+    return f"LOCAL #{count}"
+
+
 def execute(replay: Path | None = None, root: Path = ROOT):
     if replay is None:
         p = pack.build(*sources.collect())
@@ -40,7 +65,8 @@ def execute(replay: Path | None = None, root: Path = ROOT):
     else:
         p = pack.verify(json.loads(Path(replay).read_text(encoding="utf-8")))
         mode = "Historical replay"
-    result = vwap_shield.evaluate(p)
+    pack_label = resolve_pack_label(replay, root, p["assessed_close_utc"])
+    result = vwap_shield.evaluate(p, pack_label=pack_label)
     result["mode"] = mode
     text = vwap_shield.describe(p, result, mode)
     page = dashboard.render(p, result, text, mode)

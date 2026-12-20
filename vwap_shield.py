@@ -262,7 +262,11 @@ def levels(
     }
 
 
-def evaluate(packet: Dict[str, Any], cutoff: Optional[int] = None) -> Dict[str, Any]:
+def evaluate(
+    packet: Dict[str, Any],
+    cutoff: Optional[int] = None,
+    pack_label: Optional[str] = None,
+) -> Dict[str, Any]:
     """Evaluate a verified packet at its own close or an earlier completed 4H cutoff."""
     p = pack.verify(packet)
     end = p["observed_unix_s"] // FOUR * FOUR
@@ -279,8 +283,52 @@ def evaluate(packet: Dict[str, Any], cutoff: Optional[int] = None) -> Dict[str, 
         )
     state = p["data_status"]
     diag: Optional[Dict[str, Any]] = None
+    recent_bars: List[Dict[str, Any]] = []
+    signal_streak_bars: Optional[int] = None
+    signal_streak_capped = False
     if state == "READY":
+        full_rows = generate_signal_rows(p["candles"]["4h"], p["candles"]["1d"])
         diag = levels(p["candles"]["4h"], p["candles"]["1d"])
+        # Compute streak of current market signal across warmed-up bars
+        cur_sig = int(full_rows[-1]["signal"])
+        streak = 0
+        for row in reversed(full_rows):
+            if not row["valid"]:
+                break
+            if int(row["signal"]) == cur_sig:
+                streak += 1
+            else:
+                break
+        signal_streak_bars = streak
+        # Did we hit the beginning of valid history without seeing a different signal?
+        first_valid_idx = next((idx for idx, r in enumerate(full_rows) if r["valid"]), len(full_rows))
+        signal_streak_capped = streak == (len(full_rows) - first_valid_idx)
+        for row in full_rows[-12:]:
+            if not row["valid"]:
+                continue
+            recent_bars.append(
+                {
+                    "close_utc": iso(int(row["close_unix_s"])),
+                    "close_sgt": iso(int(row["close_unix_s"]), 8),
+                    "close": float(row["close"]),
+                    "vwap90_hlc3": float(row["vwap90_hlc3"]),
+                    "vwap_slope_12": float(row["vwap_slope_12"]),
+                    "upper": float(row["upper"]),
+                    "lower": float(row["lower"]),
+                    "ema120": float(row["ema120"]),
+                    "atr14": float(row["atr14"]),
+                    "signal": int(row["signal"]),
+                }
+            )
+        diag["signal_streak_bars"] = signal_streak_bars
+        diag["signal_streak_capped"] = signal_streak_capped
+        diag["recent_bars"] = recent_bars
+        diag["gaps_usd"] = {
+            "close_minus_ema120": float(diag["close"]) - float(diag["ema120"]),
+            "close_minus_vwap90": float(diag["close"]) - float(diag["vwap90_hlc3"]),
+            "close_minus_upper": float(diag["close"]) - float(diag["upper"]),
+            "close_minus_lower": float(diag["close"]) - float(diag["lower"]),
+        }
 
     if diag is not None:
         verified_entry = bool(diag["entry_conditions_met"])
@@ -303,10 +351,14 @@ def evaluate(packet: Dict[str, Any], cutoff: Optional[int] = None) -> Dict[str, 
 
     return {
         "product": pack.TITLE,
+        "pack_label": pack_label or "REPLAY",
         "version": VERSION,
         "input_sha256": p["sha256"],
         "assessed_close_utc": iso(end),
+        "assessed_close_sgt": iso(end, 8),
         "assessed_close_myt": iso(end, 8),
+        "observed_utc": p["observed_utc"],
+        "observed_sgt": iso(int(p["observed_unix_s"]), 8),
         "daily_close_utc": iso(end // DAY * DAY),
         "daily_ref_close_utc": daily_ref_utc,
         "data_status": state,
@@ -371,76 +423,123 @@ def chart_points(packet: Dict[str, Any], limit: int = 48) -> List[Dict[str, Any]
 
 
 def describe(packet: Dict[str, Any], result: Dict[str, Any], mode: str) -> str:
-    """Build a self-contained, copyable plain-text/Markdown report (zero personal holdings)."""
+    """Build a complete, self-contained, AI-ready report (zero personal holdings)."""
+    pack_label = result.get("pack_label", "REPLAY")
+    obs_sgt = result.get("observed_sgt") or iso(int(packet["observed_unix_s"]), 8)
     parts = [
-        pack.describe(packet),
-        f"## Verified Market Assessment ({mode})",
+        f"# {pack.TITLE} · {pack_label}",
         "",
-        f"- **Rules status:** `{result['rules_status']}` (`{result['version']}`)",
-        f"- **Position state:** `{result['position']}` (stateless shareable view; personal ledger kept strictly local)",
-        "- **Important:** Closed-bar 4H assessment only. A scheduled GitHub workflow cannot provide continuous intrabar stop monitoring.",
+        f"- **Mode:** `{mode}`",
+        f"- **Instrument:** Binance Spot `BTCUSDT` (unleveraged, long/flat only)",
+        f"- **4H Bar Close:** `{packet['assessed_close_utc']}` / `{packet['assessed_close_myt']} SGT (UTC+8)`",
+        f"- **Collected:** `{packet['observed_utc']}` / `{obs_sgt} SGT (UTC+8)` (lag `{packet['lag_seconds']}s`)",
+        f"- **Data Status:** `{packet['data_status']}` (`{packet['history']['4h']['count']}` 4H / `{packet['history']['1d']['count']}` 1D bars, `{packet['matched_days']}` UTC days reconciled)",
+        f"- **Rules Status:** `{result['rules_status']}` (`{result['version']}`)",
+        f"- **Position State:** `{result['position']}` (stateless shareable view; personal ledger kept strictly local)",
+        f"- **Packet SHA-256:** `{packet['sha256']}`",
         "",
+        "| Series | Count | Target | Minimum | Consecutive | Missing Inside | Shortfall | Last Close (USDT) |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
+    for name, h in packet["history"].items():
+        vals = (h[k] for k in ["count", "target", "minimum", "consecutive", "missing_inside", "shortfall", "last_close"])
+        parts.append("| " + name + " | " + " | ".join("Unavailable" if v is None else str(v) for v in vals) + " |")
+    parts.append("")
+
     d = result["diagnostics"]
     if d is None:
         parts.extend([result["reason"], ""])
         return "\n".join(parts)
 
     yn = lambda b: "PASS" if b else "FAIL"
-    trig = lambda b: "TRIGGERED" if b else "NO"
+    trig = lambda b: "TRIGGERED" if b else "CLEAR"
+    streak_txt = (
+        f"{d['signal_streak_bars']}+ closed 4H bars"
+        if d.get("signal_streak_capped")
+        else f"{d['signal_streak_bars']} closed 4H bars"
+    )
+    g = d["gaps_usd"]
     parts.extend(
         [
-            f"### Market Signal: `{d['market_signal_label']}` (`signal={d['market_signal']}`)",
+            f"## Market Signal: `{d['market_signal_label']}` (`signal={d['market_signal']}` · streak: `{streak_txt}`)",
             "",
-            "| Measure | Value (USDT) | Distance vs Close |",
-            "|---|---:|---:|",
-            f"| Last completed 4H close | {d['close']:,.2f} | — |",
-            f"| Rolling VWAP90 (HLC3, BTC vol) | {d['vwap90_hlc3']:,.2f} | {d['vs_vwap_pct']:+.3f}% |",
-            f"| Upper entry threshold (`VWAP + 0.50×ATR`) | {d['upper']:,.2f} | {d['vs_upper_pct']:+.3f}% |",
-            f"| Lower exit threshold (`VWAP - 0.50×ATR`) | {d['lower']:,.2f} | {d['vs_lower_pct']:+.3f}% |",
-            f"| Daily EMA120 (shifted 1D bar-open) | {d['ema120']:,.2f} | {d['vs_ema_pct']:+.3f}% |",
-            f"| Wilder ATR14 (`ewm adjust=False`) | {d['atr14']:,.2f} | {d['atr_percent']:.3f}% of close |",
-            f"| 12-bar VWAP slope (48h) | {d['vwap_slope_12']:+,.2f} | {d['vwap_slope_direction']} ({d['vwap_slope_pct']:+.3f}%) |",
+            "| Measure | Value (USDT) | Gap vs Close (USD) | Distance vs Close (%) |",
+            "|---|---:|---:|---:|",
+            f"| Last completed 4H close | {d['close']:,.2f} | — | — |",
+            f"| Rolling VWAP90 (HLC3, BTC vol) | {d['vwap90_hlc3']:,.2f} | {g['close_minus_vwap90']:+,.2f} | {d['vs_vwap_pct']:+.3f}% |",
+            f"| Upper entry (`VWAP + 0.50×ATR`) | {d['upper']:,.2f} | {g['close_minus_upper']:+,.2f} | {d['vs_upper_pct']:+.3f}% |",
+            f"| Lower exit (`VWAP - 0.50×ATR`) | {d['lower']:,.2f} | {g['close_minus_lower']:+,.2f} | {d['vs_lower_pct']:+.3f}% |",
+            f"| Daily EMA120 (shifted 1D bar-open) | {d['ema120']:,.2f} | {g['close_minus_ema120']:+,.2f} | {d['vs_ema_pct']:+.3f}% |",
+            f"| Wilder ATR14 (`ewm adjust=False`) | {d['atr14']:,.2f} | buffer `±{d['buffer']:,.2f}` | {d['atr_percent']:.3f}% of close |",
+            f"| 12-bar VWAP slope (48h) | {d['vwap_slope_12']:+,.2f} | {d['vwap_slope_direction']} | {d['vwap_slope_pct']:+.3f}% |",
             "",
-            "### Strategy Filter Checks",
+            "## Strategy Filter Checks",
             "",
-            f"- **Entry — Close > Daily EMA120:** `{yn(d['cond_close_gt_ema'])}`",
-            f"- **Entry — Close > Upper threshold (`VWAP + 0.50×ATR`):** `{yn(d['cond_close_gt_upper'])}`",
-            f"- **Entry — 12-bar VWAP slope > 0:** `{yn(d['cond_slope_pos'])}`",
+            f"- **Entry · Close > Daily EMA120:** `{yn(d['cond_close_gt_ema'])}` (`{g['close_minus_ema120']:+,.2f} USDT`)",
+            f"- **Entry · Close > Upper (`VWAP + 0.50×ATR`):** `{yn(d['cond_close_gt_upper'])}` (`{g['close_minus_upper']:+,.2f} USDT`)",
+            f"- **Entry · 12-bar VWAP slope > 0:** `{yn(d['cond_slope_pos'])}` (`{d['vwap_slope_12']:+,.2f} USDT`)",
             f"- **All Entry Conditions Met:** `{'YES' if d['entry_conditions_met'] else 'NO'}`",
-            f"- **Exit — Close < Daily EMA120:** `{trig(d['cond_close_lt_ema'])}`",
-            f"- **Exit — Close < Lower threshold (`VWAP - 0.50×ATR`):** `{trig(d['cond_close_lt_lower'])}`",
+            f"- **Exit · Close < Daily EMA120:** `{trig(d['cond_close_lt_ema'])}`",
+            f"- **Exit · Close < Lower (`VWAP - 0.50×ATR`):** `{trig(d['cond_close_lt_lower'])}`",
             f"- **Any Exit Condition Met:** `{'YES' if d['exit_conditions_met'] else 'NO'}`",
         ]
     )
     if d["hypothetical_entry_stop_loss"] is not None:
         parts.append(
-            f"- **Hypothetical entry-latched stop (`close - 3.0×ATR`, NOT an active stop):** "
+            f"- **Hypothetical entry stop (`close - 3.0×ATR`, NOT an active stop):** "
             f"`{d['hypothetical_entry_stop_loss']:,.2f} USDT` ({d['hypothetical_stop_distance_pct']:+.2f}%)"
         )
     else:
         parts.append("- **Hypothetical entry stop:** N/A (entry conditions not met)")
 
-    sec = d["secondary_diagnostics"]
     parts.extend(
         [
             "",
-            "### Daily Reference Candle Alignment (Audit)",
+            "## Recent 12 Closed 4H Bars (Trajectory)",
             "",
-            f"- **EMA120 uses daily candle:** `{d['daily_ref_open_utc']}` → `{d['daily_ref_close_utc']}` "
-            f"(`{d['daily_ref_open_myt']}` → `{d['daily_ref_close_myt']}` MYT/SGT)",
+            "| Close (`UTC`) | Close (`SGT`) | Price | VWAP90 | Slope(12) | Upper | Lower | EMA120 | ATR14 | Signal |",
+            "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for rb in d.get("recent_bars", []):
+        u_short = rb["close_utc"][5:16].replace("T", " ")
+        s_short = rb["close_sgt"][5:16].replace("T", " ")
+        parts.append(
+            f"| {u_short} | {s_short} | {rb['close']:,.2f} | {rb['vwap90_hlc3']:,.2f} | "
+            f"{rb['vwap_slope_12']:+,.2f} | {rb['upper']:,.2f} | {rb['lower']:,.2f} | "
+            f"{rb['ema120']:,.2f} | {rb['atr14']:,.2f} | {rb['signal']:+d} |"
+        )
+
+    sec = d["secondary_diagnostics"]
+    p_cfg = result["params"]
+    parts.extend(
+        [
+            "",
+            "## Parameters & Audit Alignment",
+            "",
+            f"- **Params:** `vwap_window={p_cfg['vwap_window']}`, `slope_window={p_cfg['slope_window']}`, "
+            f"`macro_ema_days={p_cfg['macro_ema_days']}`, `atr_len={p_cfg['atr_len']}`, "
+            f"`buffer_atr={p_cfg['buffer_atr']}`, `atr_sl_mult={p_cfg['atr_sl_mult']}`, "
+            f"friction `0.10% fee + 0.05% slippage per side`",
+            f"- **EMA120 daily ref candle:** `{d['daily_ref_open_utc']}` → `{d['daily_ref_close_utc']}` "
+            f"(`{d['daily_ref_open_myt']}` → `{d['daily_ref_close_myt']} SGT`)",
             f"- **Alignment rule:** `daily_ema.shift(1).reindex(out.index, method='ffill')` (bar-open indexed)",
-            f"- **Latest closed daily candle at snapshot:** close `{d['latest_closed_daily_close_utc']}` "
-            f"(`{d['latest_closed_daily_close']:,.2f} USDT`)",
+            f"- **Latest closed daily candle:** close `{d['latest_closed_daily_close_utc']}` (`{d['latest_closed_daily_close']:,.2f} USDT`)",
             "",
-            "### Secondary Diagnostics (Non-Authoritative, Zero Signal Influence)",
+            "## Secondary Diagnostics (Zero Signal Influence)",
             "",
             f"- `quote_volume / btc_volume` VWAP90: `{sec['vwap90_quote_base']:,.2f}` USDT",
             f"- `close`-weighted VWAP90: `{sec['vwap90_close']:,.2f}` USDT",
             f"- SMA-seeded EMA120: `{sec['ema120_sma_seeded']:,.2f}` USDT",
             f"- SMA-seeded Wilder ATR14 (skip bar 0): `{sec['atr14_sma_seeded']:,.2f}` USDT",
             "",
-            "Note: Signals computed on bar close execute at next bar open in backtests. No automated orders are placed.",
+            "## Operational Guardrails for AI Review",
+            "",
+            "- Read-only, unleveraged spot `BTCUSDT` mechanical filter only; no automated orders.",
+            "- `position = UNKNOWN`: do not assume whether the user holds `BTC` or `USDT` until they state their local ledger.",
+            "- Closed-bar 4H analysis only; scheduled workflows cannot provide continuous intrabar stop monitoring.",
+            "- Use only `UTC` and `SGT (UTC+8)` timestamps when responding.",
+            "- TTM Squeeze is archived; broader macro/order-flow/on-chain telemetry lives separately in `BTC-AI-Navigator`.",
         ]
     )
     return "\n".join(parts) + "\n"

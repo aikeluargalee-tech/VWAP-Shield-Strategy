@@ -92,17 +92,24 @@ def render(packet, report, text, mode):
     return template.substitute(
         mode=html.escape(mode),
         mode_cls=mode_cls,
+        pack_label=html.escape(report.get("pack_label", "REPLAY")),
         rules_status=html.escape(report["rules_status"]),
         version=html.escape(report["version"]),
         position=html.escape(report["position"]),
         sig_cls=sig_cls,
         sig_text=html.escape(sig_text),
+        streak=html.escape(
+            f"{d['signal_streak_bars']}+ bars"
+            if d.get("signal_streak_capped")
+            else f"{d['signal_streak_bars']} bars"
+        ),
         close=fmt(d["close"]),
         asof=dt(packet["assessed_close_utc"]),
-        myt=dt(packet["assessed_close_myt"]),
-        collected=dt(packet["observed_utc"]),
+        sgt=dt(report.get("assessed_close_sgt", packet["assessed_close_myt"])),
+        collected_utc=dt(packet["observed_utc"]),
+        collected_sgt=dt(report.get("observed_sgt", packet["observed_utc"])),
         ref_utc=dt(d["daily_ref_close_utc"]),
-        ref_myt=dt(d["daily_ref_close_myt"]),
+        ref_sgt=dt(d["daily_ref_close_myt"]),
         latest_d_utc=dt(d["latest_closed_daily_close_utc"]),
         latest_d_close=fmt(d["latest_closed_daily_close"]),
         n4=packet["history"]["4h"]["count"],

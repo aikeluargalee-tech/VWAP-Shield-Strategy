@@ -88,9 +88,8 @@ footer{color:#557076;font-size:12px;padding-bottom:26px}
 <body>
 <header>
   <div>
-    <h1><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>VWAP Shield Strategy <span>$version</span></h1>
+    <h1><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>VWAP Shield Strategy <span>$pack_label · $version</span></h1>
     <div class="buttonrow">
-      <button id="save">Download packet</button>
       <button class="primary" id="copy">Copy report</button>
     </div>
   </div>
@@ -102,18 +101,18 @@ footer{color:#557076;font-size:12px;padding-bottom:26px}
       <div class="price">$close <span>USDT</span></div>
     </div>
     <div class="time">
-      <div class="eyebrow">$mode</div>
-      <strong>$myt MYT/SGT</strong>
+      <div class="eyebrow">$pack_label &nbsp;·&nbsp; $mode</div>
+      <strong>$sgt SGT (UTC+8)</strong>
       <small>$asof UTC (candle close)</small>
     </div>
   </div>
 
   <div class="badges">
-    <span class="chip $mode_cls">$mode</span>
+    <span class="chip $mode_cls">$pack_label · $mode</span>
     <span class="chip ok">DATA: $state</span>
     <span class="chip ok">RULES: $rules_status</span>
     <span class="chip">POSITION: $position</span>
-    <span class="$sig_cls">$sig_text</span>
+    <span class="$sig_cls">$sig_text ($streak)</span>
   </div>
 
   <div class="notice">
@@ -162,15 +161,15 @@ footer{color:#557076;font-size:12px;padding-bottom:26px}
   </section>
 
   <div class="quality">
-    <b>Data $state</b> &nbsp;·&nbsp; $n4 completed 4H bars &nbsp;/&nbsp; $nd completed 1D bars &nbsp;/&nbsp; $matches UTC days reconciled &nbsp;·&nbsp; Lag: ${lag}s &nbsp;·&nbsp; Collected $collected UTC
+    <b>Data $state</b> &nbsp;·&nbsp; $n4 completed 4H bars &nbsp;/&nbsp; $nd completed 1D bars &nbsp;/&nbsp; $matches UTC days reconciled &nbsp;·&nbsp; Lag: ${lag}s &nbsp;·&nbsp; Collected $collected_sgt SGT ($collected_utc UTC)
   </div>
 
   <details>
     <summary>Calculation methods, daily EMA alignment &amp; secondary diagnostics</summary>
     <p><strong>Authoritative rules:</strong> Rolling 90-bar (15-day) VWAP uses typical price <code>(H + L + C) / 3</code> weighted by base BTC volume. Entry requires <code>close &gt; macro_1d_ema</code>, <code>close &gt; vwap90 + 0.50 × atr14</code>, and 12-bar slope <code>vwap90[t] − vwap90[t−12] &gt; 0</code>. Exit requires <code>close &lt; macro_1d_ema</code> OR <code>close &lt; vwap90 − 0.50 × atr14</code>. Fixed entry-latched stop is <code>close − 3.0 × atr14</code> on qualifying entry signal bars, checked intrabar.</p>
-    <p><strong>Daily EMA120 alignment (audit):</strong> Matches <code>daily_ema.shift(1).reindex(out.index, method="ffill")</code> on bar open timestamps. This bar used daily candle ending <code>$ref_utc UTC</code> (<code>$ref_myt MYT/SGT</code>). Latest closed daily candle in packet: <code>$latest_d_utc UTC</code> (<code>$latest_d_close USDT</code>).</p>
+    <p><strong>Daily EMA120 alignment (audit):</strong> Matches <code>daily_ema.shift(1).reindex(out.index, method="ffill")</code> on bar open timestamps. This bar used daily candle ending <code>$ref_utc UTC</code> (<code>$ref_sgt SGT</code>). Latest closed daily candle in packet: <code>$latest_d_utc UTC</code> (<code>$latest_d_close USDT</code>).</p>
     <p><strong>Secondary diagnostics (zero influence on signals):</strong> Quote/BTC VWAP90: <code>$sec_qb USDT</code> &nbsp;|&nbsp; Close-weighted VWAP90: <code>$sec_cl USDT</code> &nbsp;|&nbsp; SMA-seeded EMA120: <code>$sec_ema USDT</code> &nbsp;|&nbsp; SMA-seeded Wilder ATR14: <code>$sec_atr USDT</code>.</p>
-    <p><strong>Packet SHA-256 (canonical payload):</strong> <code>$source_sha</code></p>
+    <p><strong>Packet SHA-256 (canonical payload):</strong> <code>$source_sha</code> &nbsp; <button id="save" style="color:#143737;border-color:#98cbb7;background:#eaf6f0;padding:4px 10px;font-size:12px;margin-left:6px">Download raw packet.json</button></p>
   </details>
 </main>
 <footer>Read-only research snapshot. Zero exchange credentials. Zero automated trading. Personal balances and active stops are kept strictly local.</footer>
@@ -213,8 +212,8 @@ function draw(){
   svg.innerHTML=h;
   const p=points[selected];
   const dUtc=new Date(p.end*1000).toISOString().slice(5,16).replace('T',' ')+' UTC';
-  const dMyt=new Date((p.end+8*3600)*1000).toISOString().slice(5,16).replace('T',' ')+' MYT';
-  by('read').textContent=dUtc+' ('+dMyt+')   '+all.map(([k,c,l])=>l+' '+fmt(p[k])).join('   ');
+  const dSgt=new Date((p.end+8*3600)*1000).toISOString().slice(5,16).replace('T',' ')+' SGT';
+  by('read').textContent=dSgt+' ('+dUtc+')   '+all.map(([k,c,l])=>l+' '+fmt(p[k])).join('   ');
 }
 svg.onpointermove=e=>{
   const b=svg.getBoundingClientRect();

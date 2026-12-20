@@ -93,11 +93,18 @@ class ShieldTests(unittest.TestCase):
             self.assertEqual(saved, {p.name: p.read_bytes() for p in out.iterdir()})
             self.assertFalse((root / "state").exists())
             self.assertIn(b"Historical replay", saved["index.html"])
+            self.assertIn(b"SGT (UTC+8)", saved["index.html"])
+            self.assertIn(b"REPLAY", saved["report.md"])
+            self.assertIn(b"Recent 12 Closed 4H Bars", saved["report.md"])
+            self.assertIn(b"Operational Guardrails for AI Review", saved["report.md"])
 
     def test_repeat_close_idempotent(self):
         with tempfile.TemporaryDirectory() as d:
             with patch("sources.collect", return_value=(self.p["observed_unix_s"], self.p["candles"])):
-                for _ in range(2):
+                with patch.dict("os.environ", {"GITHUB_RUN_NUMBER": "42"}):
+                    _, out = run.execute(None, Path(d))
+                    self.assertIn("PACK #42", (out / "report.md").read_text(encoding="utf-8"))
+                with patch.dict("os.environ", {}, clear=False):
                     run.execute(None, Path(d))
             db = sqlite3.connect(str(Path(d) / "state/vwap_shield.db"))
             try:
